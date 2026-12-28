@@ -13,6 +13,11 @@ const CITY_CACHE_TTL = 10 * 60 * 1000;
 const citySuggestionsCache = new Map();
 const MAX_CITY_CACHE_ENTRIES = 200;
 
+const buildCityMatch = (city) => ({
+  $regex: `^${String(city || "").trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+  $options: "i",
+});
+
 // P01=Rent, P02=Lease, P03=Sale (UI label may be "Purchase")
 const purposeMap = {
   P01: "Rent",
@@ -266,24 +271,21 @@ const searchLocations = async (query) => {
 };
 
 const getAreasByCity = async (city) => {
-  const areas = await PropertyDetails.find({
-    city: {
-      $regex: `^${city}$`,
-      $options: "i",
-    },
-    expiryDate: { $gt: new Date() },
-  }).distinct("area");
+  const cityMatch = buildCityMatch(city);
+  const [propertyAreas, customerAreas, agentAreas] = await Promise.all([
+    PropertyDetails.find({
+      city: cityMatch,
+      expiryDate: { $gt: new Date() },
+    }).distinct("area"),
+    Customer.find({ city: cityMatch }).distinct("area"),
+    Agent.distinct("area", { city: cityMatch }),
+  ]);
 
-  const customerAreas = await Customer.find({
-    city: {
-      $regex: `^${city}$`,
-      $options: "i",
-    },
-  }).distinct("area");
-
-  return dedupeCaseInsensitive([...areas, ...customerAreas]).sort((a, b) =>
-    a.localeCompare(b, undefined, { sensitivity: "base" }),
-  );
+  return dedupeCaseInsensitive([
+    ...propertyAreas,
+    ...customerAreas,
+    ...agentAreas,
+  ]).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 };
 
 const getCustomersByArea = async (city, area, propertyTypeOrId) => {
@@ -369,6 +371,7 @@ const getCustomersByArea = async (city, area, propertyTypeOrId) => {
 };
 
 module.exports = {
+  buildCityMatch,
   searchLocations,
   getAreasByCity,
   getCustomersByArea,
