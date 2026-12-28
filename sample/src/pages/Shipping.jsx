@@ -24,29 +24,29 @@ export default function Shipping() {
           <h2 className="text-lg font-bold text-[#7c2d12] mb-3">2. Digital Delivery — Agent Contacts</h2>
           <p className="text-sm text-slate-700 mb-3">Upon successful payment, agent contact details are delivered digitally in the following ways:</p>
           <ul className="text-sm text-slate-700 space-y-2 list-disc pl-5">
-            <li><strong>SMS:</strong> Sent immediately to the mobile number provided by the customer, containing the names, areas, and contact numbers of the selected agents.</li>
-            <li><strong>WhatsApp:</strong> Sent to the same number via the Twilio WhatsApp sandbox, containing a formatted list of agent details.</li>
+            <li><strong>SMS:</strong> MSG91 sends SMS notifications containing the selected agents' names and contact numbers to the customer's registered mobile number.</li>
+            
             <li><strong>On-screen confirmation:</strong> The agent details are also displayed on the success screen immediately after payment.</li>
           </ul>
         </section>
 
         <section className="mb-8">
           <h2 className="text-lg font-bold text-[#7c2d12] mb-3">3. Delivery Timeframe</h2>
-          <p className="text-sm text-slate-700">Digital delivery via SMS and WhatsApp is typically instant — within seconds of payment confirmation. In rare cases of network delays, delivery may take up to 5 minutes. If you do not receive your agent contacts within 10 minutes, please contact us.</p>
+          <p className="text-sm text-slate-700">Digital delivery via SMS is typically instant — within seconds of payment confirmation. In rare cases of network delays, delivery may take up to 5 minutes. If you do not receive your agent contacts within 10 minutes, please contact us.</p>
         </section>
 
         <section className="mb-8">
           <h2 className="text-lg font-bold text-[#7c2d12] mb-3">4. Agent Notifications</h2>
           <p className="text-sm text-slate-700 mb-3">Agents on the platform also receive digital notifications:</p>
           <ul className="text-sm text-slate-700 space-y-2 list-disc pl-5">
-            <li>A welcome SMS and email are sent immediately upon successful registration containing their login ID and access link.</li>
-            <li>An SMS confirmation is sent each time an agent lists a new property, confirming that the listing is live and will remain active for 90 days.</li>
+            <li>A welcome SMS through MSG91 and an email are sent upon successful registration, containing the agent's login ID and access link.</li>
+            
           </ul>
         </section>
 
         <section className="mb-8">
           <h2 className="text-lg font-bold text-[#7c2d12] mb-3">5. Delivery Failures</h2>
-          <p className="text-sm text-slate-700">If SMS or WhatsApp delivery fails due to an incorrect mobile number, network issues, or platform limitations, please contact us at <span className="text-[#c2511f] font-semibold">triosntechies@gmail.com</span> and we will resend the agent details manually or provide them through an alternative channel.</p>
+          <p className="text-sm text-slate-700">If SMS delivery fails due to an incorrect mobile number, network issues, or platform limitations, please contact us at <span className="text-[#c2511f] font-semibold">triosntechies@gmail.com</span> and we will resend the agent details manually or provide them through an alternative channel.</p>
         </section>
       </main>
 
@@ -54,3 +54,4 @@ export default function Shipping() {
     </div>
   )
 }
+

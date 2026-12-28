@@ -29,4 +29,9 @@ const agentSchema = new mongoose.Schema({
   },
 });
 
+agentSchema.index(
+  { city: 1, area: 1 },
+  { collation: { locale: "en", strength: 2 } },
+);
+
 module.exports = mongoose.model("Agent", agentSchema, "Agents");

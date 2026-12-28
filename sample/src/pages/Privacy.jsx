@@ -19,7 +19,7 @@ export default function Privacy() {
           <h2 className="text-lg font-bold text-[#7c2d12] mb-3">1. Information We Collect</h2>
           <p className="text-sm text-slate-700 mb-3">DwellAgent collects the following information to provide its property agent discovery services:</p>
           <ul className="text-sm text-slate-700 space-y-2 list-disc pl-5">
-            <li><strong>Customer information:</strong> Name and mobile number entered when contacting agents. This is used solely to send agent contact details via SMS and WhatsApp.</li>
+            <li><strong>Customer information:</strong> Name and mobile number entered when contacting agents. This is used to send selected agent contact details via SMS.</li>
             <li><strong>Agent registration information:</strong> First name, last name, email address, mobile number, office address, home address, agent photo, and ID document uploaded during registration.</li>
             <li><strong>Property listing information:</strong> Property address, city, area, pin code, cost, type, amenities, photos, and videos uploaded by registered agents.</li>
             <li><strong>Transaction information:</strong> Records of which agents were selected, payment amount, and timestamps — stored for business records and to improve agent display ordering.</li>
@@ -29,8 +29,8 @@ export default function Privacy() {
         <section className="mb-8">
           <h2 className="text-lg font-bold text-[#7c2d12] mb-3">2. How We Use Your Information</h2>
           <ul className="text-sm text-slate-700 space-y-2 list-disc pl-5">
-            <li>To send agent contact details to customers via SMS and WhatsApp through Twilio.</li>
-            <li>To notify agents via SMS and email when they register or list a new property.</li>
+            <li>To send selected agent contact details to customers via SMS through MSG91.</li>
+            <li>To send agents a welcome SMS through MSG91 and registration confirmation email.</li>
             <li>To display relevant agents and properties based on city, area, purpose, and budget filters.</li>
             <li>To improve agent discovery by tracking which agents are most frequently selected in specific areas.</li>
             <li>To process payments securely via Razorpay.</li>
@@ -46,7 +46,7 @@ export default function Privacy() {
         <section className="mb-8">
           <h2 className="text-lg font-bold text-[#7c2d12] mb-3">4. Third-Party Services</h2>
           <ul className="text-sm text-slate-700 space-y-2 list-disc pl-5">
-            <li><strong>Twilio:</strong> Used to send SMS and WhatsApp messages to customers and agents. Your mobile number is shared with Twilio solely for this purpose.</li>
+            <li><strong>MSG91:</strong> Used to send SMS notifications to customers and agents. Mobile numbers are shared with MSG91 solely for SMS delivery.</li>
             <li><strong>Razorpay:</strong> Used for payment processing. Payment data is handled directly by Razorpay and governed by their privacy policy.</li>
             <li><strong>Nodemailer / Gmail SMTP:</strong> Used to send welcome emails and OTP emails to registered agents.</li>
           </ul>

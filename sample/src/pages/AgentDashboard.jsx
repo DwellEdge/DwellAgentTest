@@ -1,5 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
+import PropertyImage from "../components/PropertyImage";
 
 const FACING_OPTIONS = ["North", "South", "East", "West", "North-East", "North-West", "South-East", "South-West"];
 const PROPERTY_TYPE_OPTIONS = ["Apartment", "Villa", "Plot", "Independent House", "Commercial", "Other"];
@@ -10,7 +11,15 @@ export default function AgentDashboard() {
   const navigate = useNavigate();
   const API_BASE = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE || "http://localhost:5002").replace(/\/$/, "");
 
-  const [agent, setAgent] = useState(null);
+  const [agent] = useState(() => {
+    try {
+      const stored = sessionStorage.getItem("agentUser");
+      return stored ? JSON.parse(stored) : null;
+    } catch (error) {
+      console.error("Invalid stored agent session:", error);
+      return null;
+    }
+  });
   const [properties, setProperties] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [status, setStatus] = useState("");
@@ -43,23 +52,26 @@ export default function AgentDashboard() {
     },
   });
 
-  useEffect(() => {
-    const stored = sessionStorage.getItem("agentUser");
-    if (!stored) { navigate("/agent-login", { replace: true }); return; }
-    const agentData = JSON.parse(stored);
-    setAgent(agentData);
-    fetchProperties(agentData.agentId);
-  }, []);
-
-  const fetchProperties = async (agentId) => {
+  const fetchProperties = useCallback(async (agentId) => {
     try {
       const res = await fetch(`${API_BASE}/api/properties/${agentId}`);
+      if (!res.ok) throw new Error(`Property request failed (${res.status})`);
       const data = await res.json();
-      setProperties(data || []);
+      setProperties(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Failed to fetch properties:", err.message);
     }
-  };
+  }, [API_BASE]);
+
+  useEffect(() => {
+    if (!agent?.agentId) {
+      sessionStorage.removeItem("agentUser");
+      navigate("/agent-login", { replace: true });
+      return;
+    }
+
+    Promise.resolve().then(() => fetchProperties(agent.agentId));
+  }, [agent, fetchProperties, navigate]);
 
   const handleChange = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -70,14 +82,38 @@ export default function AgentDashboard() {
     setForm((prev) => ({ ...prev, amenities: { ...prev.amenities, [key]: value } }));
   };
 
-  const handlePhotoChange = (e) => {
+  const handlePhotoChange = async (e) => {
     const files = Array.from(e.target.files);
     if (files.length + photos.length > 5) {
       setStatus("❌ Maximum 5 photos allowed per property");
       return;
     }
-    setPhotos((prev) => [...prev, ...files]);
-    const previews = files.map((f) => URL.createObjectURL(f));
+
+    setStatus("Optimizing photos...");
+    const optimizedFiles = await Promise.all(files.map(async (file) => {
+      if (!window.createImageBitmap) return file;
+
+      try {
+        const bitmap = await createImageBitmap(file);
+        const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(bitmap.width * scale);
+        canvas.height = Math.round(bitmap.height * scale);
+        canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        bitmap.close();
+
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.82));
+        if (!blob || blob.size >= file.size) return file;
+
+        const name = file.name.replace(/\.[^.]+$/, "");
+        return new File([blob], `${name}.webp`, { type: "image/webp", lastModified: Date.now() });
+      } catch {
+        return file;
+      }
+    }));
+
+    setPhotos((prev) => [...prev, ...optimizedFiles]);
+    const previews = optimizedFiles.map((file) => URL.createObjectURL(file));
     setPhotoPreviews((prev) => [...prev, ...previews]);
     setStatus("");
   };
@@ -228,20 +264,44 @@ export default function AgentDashboard() {
         <div className="w-full max-w-4xl flex flex-col gap-6">
 
           {/* Header */}
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
-              <h1 style={{ color: "#7c2d12" }} className="text-3xl font-extrabold">My Properties</h1>
+              <h1 style={{ color: "#7c2d12" }} className="text-3xl font-extrabold">
+                My Properties
+              </h1>
+
               <p style={{ color: "#a8674a" }} className="mt-1 text-sm">
-                {properties.length} active {properties.length === 1 ? "listing" : "listings"}
+                {properties.length} active{" "}
+                {properties.length === 1 ? "listing" : "listings"}
               </p>
             </div>
-            <button
-              onClick={() => { setShowForm(true); setStatus(""); }}
-              style={{ background: "linear-gradient(135deg, #e8724a, #f59e6c)" }}
-              className="text-white px-6 py-3 rounded-xl text-sm font-bold shadow hover:opacity-90 transition"
-            >
-              + Add Property
-            </button>
+
+            <div className="flex items-center gap-3 flex-wrap">
+              <button
+                onClick={() => navigate("/agent-referrals")}
+                style={{
+                  background: "#fff",
+                  color: "#c2511f",
+                  border: "1px solid #fdd9c8",
+                }}
+                className="px-5 py-3 rounded-xl text-sm font-bold shadow-sm hover:bg-orange-50 transition"
+              >
+                Referral Dashboard
+              </button>
+
+              <button
+                onClick={() => {
+                  setShowForm(true);
+                  setStatus("");
+                }}
+                style={{
+                  background: "linear-gradient(135deg, #e8724a, #f59e6c)",
+                }}
+                className="text-white px-6 py-3 rounded-xl text-sm font-bold shadow hover:opacity-90 transition"
+              >
+                + Add Property
+              </button>
+            </div>
           </div>
 
           {/* Properties List */}
@@ -268,8 +328,8 @@ export default function AgentDashboard() {
                   {prop.photoUrls && prop.photoUrls.length > 0 ? (
                     <div className="flex gap-2 p-3 overflow-x-auto">
                       {prop.photoUrls.map((url, i) => (
-                        <img
-                          key={i}
+                        <PropertyImage
+                          key={url}
                           src={url}
                           alt={`Photo ${i + 1}`}
                           className="h-28 w-40 object-cover rounded-xl flex-shrink-0"
@@ -366,310 +426,310 @@ export default function AgentDashboard() {
                 className="rounded-3xl p-8 shadow-2xl flex flex-col gap-5 w-full max-w-2xl max-h-[90vh] overflow-y-auto"
                 onClick={(e) => e.stopPropagation()}
               >
-              <div className="flex items-center justify-between">
-                <h2 style={{ color: "#7c2d12" }} className="text-xl font-extrabold">Add New Property</h2>
-                <button
-                  onClick={() => { setShowForm(false); setStatus(""); resetForm(); }}
-                  style={{ color: "#a8674a" }}
-                  className="text-sm hover:underline"
-                >
-                  Cancel
-                </button>
-              </div>
-
-              {/* Purpose */}
-              <div className="flex flex-col gap-1">
-                <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
-                  Property Available For *
-                </label>
-                <div className="flex gap-3 flex-wrap">
-                  {PURPOSE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt} type="button"
-                      onClick={() => handleChange("propertyAvailableFor", opt)}
-                      style={form.propertyAvailableFor === opt
-                        ? { background: "linear-gradient(135deg, #e8724a, #f59e6c)", color: "#fff" }
-                        : { background: "#fff8f5", color: "#c2511f", border: "1px solid #fdd9c8" }}
-                      className="px-5 py-2 rounded-full text-sm font-bold transition hover:opacity-90"
-                    >
-                      {opt}
-                    </button>
-                  ))}
+                <div className="flex items-center justify-between">
+                  <h2 style={{ color: "#7c2d12" }} className="text-xl font-extrabold">Add New Property</h2>
+                  <button
+                    onClick={() => { setShowForm(false); setStatus(""); resetForm(); }}
+                    style={{ color: "#a8674a" }}
+                    className="text-sm hover:underline"
+                  >
+                    Cancel
+                  </button>
                 </div>
-              </div>
 
-              {/* BHK */}
-              <div className="flex flex-col gap-1">
-                <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
-                  BHK *
-                </label>
-                <div className="flex gap-3 flex-wrap">
-                  {BHK_OPTIONS.map((opt) => (
-                    <button
-                      key={opt} type="button"
-                      onClick={() => handleChange("bhk", opt)}
-                      style={form.bhk === opt
-                        ? { background: "linear-gradient(135deg, #e8724a, #f59e6c)", color: "#fff" }
-                        : { background: "#fff8f5", color: "#c2511f", border: "1px solid #fdd9c8" }}
-                      className="px-5 py-2 rounded-full text-sm font-bold transition hover:opacity-90"
-                    >
-                      🛏️ {opt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Cost */}
-              <div className="flex flex-col gap-1">
-                <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
-                  Property Cost (₹) *
-                </label>
-                <input
-                  type="number"
-                  value={form.propertyCost}
-                  onChange={(e) => handleChange("propertyCost", e.target.value)}
-                  placeholder="e.g. 15000"
-                  style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
-                  className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300"
-                />
-              </div>
-
-              {/* Address */}
-              <div className="flex flex-col gap-1">
-                <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
-                  Property Address *
-                </label>
-                <textarea
-                  value={form.propertyAddress}
-                  onChange={(e) => handleChange("propertyAddress", e.target.value)}
-                  placeholder="Full property address"
-                  rows={2}
-                  style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
-                  className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300 resize-none"
-                />
-              </div>
-
-              {/* Area + City */}
-              <div className="grid grid-cols-2 gap-4">
+                {/* Purpose */}
                 <div className="flex flex-col gap-1">
-                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Area *</label>
-                  <input type="text" value={form.area} onChange={(e) => handleChange("area", e.target.value)}
-                    placeholder="e.g. Miyapur" style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
-                    className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300" />
+                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
+                    Property Available For *
+                  </label>
+                  <div className="flex gap-3 flex-wrap">
+                    {PURPOSE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt} type="button"
+                        onClick={() => handleChange("propertyAvailableFor", opt)}
+                        style={form.propertyAvailableFor === opt
+                          ? { background: "linear-gradient(135deg, #e8724a, #f59e6c)", color: "#fff" }
+                          : { background: "#fff8f5", color: "#c2511f", border: "1px solid #fdd9c8" }}
+                        className="px-5 py-2 rounded-full text-sm font-bold transition hover:opacity-90"
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="flex flex-col gap-1">
-                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">City *</label>
-                  <input type="text" value={form.city} onChange={(e) => handleChange("city", e.target.value)}
-                    placeholder="e.g. Hyderabad" style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
-                    className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300" />
-                </div>
-              </div>
 
-              {/* Pin + Facing */}
-              <div className="grid grid-cols-2 gap-4">
+                {/* BHK */}
                 <div className="flex flex-col gap-1">
-                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Pin Code *</label>
-                  <input type="text" value={form.pinCode}
-                    onChange={(e) => handleChange("pinCode", e.target.value.replace(/\D/g, ""))}
-                    placeholder="6-digit pin code" maxLength={6} style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
-                    className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300" />
+                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
+                    BHK *
+                  </label>
+                  <div className="flex gap-3 flex-wrap">
+                    {BHK_OPTIONS.map((opt) => (
+                      <button
+                        key={opt} type="button"
+                        onClick={() => handleChange("bhk", opt)}
+                        style={form.bhk === opt
+                          ? { background: "linear-gradient(135deg, #e8724a, #f59e6c)", color: "#fff" }
+                          : { background: "#fff8f5", color: "#c2511f", border: "1px solid #fdd9c8" }}
+                        className="px-5 py-2 rounded-full text-sm font-bold transition hover:opacity-90"
+                      >
+                        🛏️ {opt}
+                      </button>
+                    ))}
+                  </div>
                 </div>
+
+                {/* Cost */}
                 <div className="flex flex-col gap-1">
-                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Facing</label>
-                  <select value={form.facing} onChange={(e) => handleChange("facing", e.target.value)}
+                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
+                    Property Cost (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    value={form.propertyCost}
+                    onChange={(e) => handleChange("propertyCost", e.target.value)}
+                    placeholder="e.g. 15000"
+                    style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
+                    className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300"
+                  />
+                </div>
+
+                {/* Address */}
+                <div className="flex flex-col gap-1">
+                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
+                    Property Address *
+                  </label>
+                  <textarea
+                    value={form.propertyAddress}
+                    onChange={(e) => handleChange("propertyAddress", e.target.value)}
+                    placeholder="Full property address"
+                    rows={2}
+                    style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
+                    className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300 resize-none"
+                  />
+                </div>
+
+                {/* Area + City */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-1">
+                    <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Area *</label>
+                    <input type="text" value={form.area} onChange={(e) => handleChange("area", e.target.value)}
+                      placeholder="e.g. Miyapur" style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
+                      className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">City *</label>
+                    <input type="text" value={form.city} onChange={(e) => handleChange("city", e.target.value)}
+                      placeholder="e.g. Hyderabad" style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
+                      className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300" />
+                  </div>
+                </div>
+
+                {/* Pin + Facing */}
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-1">
+                    <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Pin Code *</label>
+                    <input type="text" value={form.pinCode}
+                      onChange={(e) => handleChange("pinCode", e.target.value.replace(/\D/g, ""))}
+                      placeholder="6-digit pin code" maxLength={6} style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
+                      className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300" />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Facing</label>
+                    <select value={form.facing} onChange={(e) => handleChange("facing", e.target.value)}
+                      style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
+                      className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50">
+                      <option value="">Select facing</option>
+                      {FACING_OPTIONS.map((f) => <option key={f} value={f}>{f}</option>)}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Property Type */}
+                <div className="flex flex-col gap-1">
+                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Property Type</label>
+                  <select value={form.propertyType} onChange={(e) => handleChange("propertyType", e.target.value)}
                     style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
                     className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50">
-                    <option value="">Select facing</option>
-                    {FACING_OPTIONS.map((f) => <option key={f} value={f}>{f}</option>)}
+                    <option value="">Select type</option>
+                    {PROPERTY_TYPE_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </div>
-              </div>
 
-              {/* Property Type */}
-              <div className="flex flex-col gap-1">
-                <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Property Type</label>
-                <select value={form.propertyType} onChange={(e) => handleChange("propertyType", e.target.value)}
-                  style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
-                  className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50">
-                  <option value="">Select type</option>
-                  {PROPERTY_TYPE_OPTIONS.map((t) => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </div>
-
-              {/* Parking */}
-              <div className="flex flex-col gap-2">
-                <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Parking</label>
-                <div className="flex gap-6">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={form.carParking}
-                      onChange={(e) => handleChange("carParking", e.target.checked)}
-                      className="h-4 w-4 accent-[#e8724a]" />
-                    <span style={{ color: "#7c2d12" }} className="text-sm font-medium">🚗 Car Parking</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={form.twoWheelerParking}
-                      onChange={(e) => handleChange("twoWheelerParking", e.target.checked)}
-                      className="h-4 w-4 accent-[#e8724a]" />
-                    <span style={{ color: "#7c2d12" }} className="text-sm font-medium">🛵 Two-Wheeler</span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Amenities */}
-              <div className="flex flex-col gap-2">
-                <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Amenities</label>
-                <div className="flex flex-wrap gap-4">
-                  {["gym", "pool", "badminton", "security"].map((key) => (
-                    <label key={key} className="flex items-center gap-2 cursor-pointer">
-                      <input type="checkbox" checked={form.amenities[key]}
-                        onChange={(e) => handleAmenityChange(key, e.target.checked)}
+                {/* Parking */}
+                <div className="flex flex-col gap-2">
+                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Parking</label>
+                  <div className="flex gap-6">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={form.carParking}
+                        onChange={(e) => handleChange("carParking", e.target.checked)}
                         className="h-4 w-4 accent-[#e8724a]" />
-                      <span style={{ color: "#7c2d12" }} className="text-sm font-medium capitalize">
-                        {key === "gym" ? "💪 Gym" : key === "pool" ? "🏊 Pool" : key === "badminton" ? "🏸 Badminton" : "🔒 Security"}
-                      </span>
+                      <span style={{ color: "#7c2d12" }} className="text-sm font-medium">🚗 Car Parking</span>
                     </label>
-                  ))}
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={form.twoWheelerParking}
+                        onChange={(e) => handleChange("twoWheelerParking", e.target.checked)}
+                        className="h-4 w-4 accent-[#e8724a]" />
+                      <span style={{ color: "#7c2d12" }} className="text-sm font-medium">🛵 Two-Wheeler</span>
+                    </label>
+                  </div>
                 </div>
-                <input
-                  type="text" value={form.amenities.others}
-                  onChange={(e) => handleAmenityChange("others", e.target.value)}
-                  placeholder="Other amenities (e.g. Clubhouse Garden)"
-                  style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
-                  className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300 mt-1"
-                />
-              </div>
 
-              {/* Landmark */}
-              <div className="flex flex-col gap-1">
-                <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Landmark</label>
-                <input type="text" value={form.landmark} onChange={(e) => handleChange("landmark", e.target.value)}
-                  placeholder="e.g. Near Metro Station" style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
-                  className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300" />
-              </div>
-
-              {/* Photos Upload — per property — REQUIRED */}
-              <div className="flex flex-col gap-2">
-                <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
-                  Property Photos *
-                  <span style={{ color: "#a8674a", fontWeight: "normal", textTransform: "none" }}> (at least 1, up to 5, JPEG/PNG/WebP — specific to this property)</span>
-                </label>
-
-                {/* Photo previews */}
-                {photoPreviews.length > 0 && (
-                  <div className="flex gap-2 flex-wrap">
-                    {photoPreviews.map((preview, i) => (
-                      <div key={i} className="relative">
-                        <img
-                          src={preview}
-                          alt={`Preview ${i + 1}`}
-                          className="w-20 h-20 object-cover rounded-xl"
-                          style={{ border: "2px solid #fdd9c8" }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => removePhoto(i)}
-                          className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full w-5 h-5 text-xs flex items-center justify-center hover:bg-red-600"
-                        >
-                          ×
-                        </button>
-                      </div>
+                {/* Amenities */}
+                <div className="flex flex-col gap-2">
+                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Amenities</label>
+                  <div className="flex flex-wrap gap-4">
+                    {["gym", "pool", "badminton", "security"].map((key) => (
+                      <label key={key} className="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" checked={form.amenities[key]}
+                          onChange={(e) => handleAmenityChange(key, e.target.checked)}
+                          className="h-4 w-4 accent-[#e8724a]" />
+                        <span style={{ color: "#7c2d12" }} className="text-sm font-medium capitalize">
+                          {key === "gym" ? "💪 Gym" : key === "pool" ? "🏊 Pool" : key === "badminton" ? "🏸 Badminton" : "🔒 Security"}
+                        </span>
+                      </label>
                     ))}
                   </div>
-                )}
+                  <input
+                    type="text" value={form.amenities.others}
+                    onChange={(e) => handleAmenityChange("others", e.target.value)}
+                    placeholder="Other amenities (e.g. Clubhouse Garden)"
+                    style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
+                    className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300 mt-1"
+                  />
+                </div>
 
-                {photos.length === 0 && (
-                  <p style={{ color: "#ef4444" }} className="text-xs font-medium">
-                    At least one photo is required to list a property.
-                  </p>
-                )}
+                {/* Landmark */}
+                <div className="flex flex-col gap-1">
+                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">Landmark</label>
+                  <input type="text" value={form.landmark} onChange={(e) => handleChange("landmark", e.target.value)}
+                    placeholder="e.g. Near Metro Station" style={{ borderColor: "#fdd9c8", color: "#7c2d12" }}
+                    className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 placeholder-orange-300" />
+                </div>
 
-                {photos.length < 5 && (
-                  <label
-                    style={{ background: "#fff8f5", border: "2px dashed #fdd9c8" }}
-                    className="rounded-xl p-4 flex items-center gap-4 cursor-pointer hover:bg-orange-50 transition"
-                  >
-                    <span className="text-2xl">📷</span>
-                    <div>
-                      <p style={{ color: "#c2511f" }} className="text-sm font-semibold">
-                        {photos.length === 0 ? "Upload photos for this property" : `Add more photos (${photos.length}/5)`}
-                      </p>
-                      <p style={{ color: "#d4a090" }} className="text-xs">JPEG, PNG, WebP accepted</p>
-                    </div>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      multiple
-                      onChange={handlePhotoChange}
-                      className="hidden"
-                    />
+                {/* Photos Upload — per property — REQUIRED */}
+                <div className="flex flex-col gap-2">
+                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
+                    Property Photos *
+                    <span style={{ color: "#a8674a", fontWeight: "normal", textTransform: "none" }}> (at least 1, up to 5, JPEG/PNG/WebP — specific to this property)</span>
                   </label>
-                )}
-              </div>
 
-              {/* Videos Upload — per property */}
-              <div className="flex flex-col gap-2">
-                <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
-                  Property Videos
-                  <span style={{ color: "#a8674a", fontWeight: "normal", textTransform: "none" }}> (up to 2, MP4/WebM/MOV — specific to this property)</span>
-                </label>
+                  {/* Photo previews */}
+                  {photoPreviews.length > 0 && (
+                    <div className="flex gap-2 flex-wrap">
+                      {photoPreviews.map((preview, i) => (
+                        <div key={i} className="relative">
+                          <img
+                            src={preview}
+                            alt={`Preview ${i + 1}`}
+                            className="w-20 h-20 object-cover rounded-xl"
+                            style={{ border: "2px solid #fdd9c8" }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removePhoto(i)}
+                            className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full w-5 h-5 text-xs flex items-center justify-center hover:bg-red-600"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
-                {videos.length > 0 && (
-                  <div className="flex flex-col gap-2">
-                    {videos.map((v, i) => (
-                      <div
-                        key={i}
-                        style={{ background: "#fff8f5", border: "1px solid #fdd9c8" }}
-                        className="flex items-center justify-between rounded-xl px-4 py-2"
-                      >
-                        <span style={{ color: "#c2511f" }} className="text-sm font-medium">🎥 {v.name}</span>
-                        <button
-                          type="button"
-                          onClick={() => removeVideo(i)}
-                          className="text-red-500 text-sm hover:text-red-700 font-bold"
-                        >
-                          Remove
-                        </button>
+                  {photos.length === 0 && (
+                    <p style={{ color: "#ef4444" }} className="text-xs font-medium">
+                      At least one photo is required to list a property.
+                    </p>
+                  )}
+
+                  {photos.length < 5 && (
+                    <label
+                      style={{ background: "#fff8f5", border: "2px dashed #fdd9c8" }}
+                      className="rounded-xl p-4 flex items-center gap-4 cursor-pointer hover:bg-orange-50 transition"
+                    >
+                      <span className="text-2xl">📷</span>
+                      <div>
+                        <p style={{ color: "#c2511f" }} className="text-sm font-semibold">
+                          {photos.length === 0 ? "Upload photos for this property" : `Add more photos (${photos.length}/5)`}
+                        </p>
+                        <p style={{ color: "#d4a090" }} className="text-xs">JPEG, PNG, WebP accepted</p>
                       </div>
-                    ))}
-                  </div>
-                )}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        multiple
+                        onChange={handlePhotoChange}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
 
-                {videos.length < 2 && (
-                  <label
-                    style={{ background: "#fff8f5", border: "2px dashed #fdd9c8" }}
-                    className="rounded-xl p-4 flex items-center gap-4 cursor-pointer hover:bg-orange-50 transition"
-                  >
-                    <span className="text-2xl">🎥</span>
-                    <div>
-                      <p style={{ color: "#c2511f" }} className="text-sm font-semibold">
-                        {videos.length === 0 ? "Upload a video for this property" : "Add one more video"}
-                      </p>
-                      <p style={{ color: "#d4a090" }} className="text-xs">MP4, WebM, MOV accepted</p>
-                    </div>
-                    <input
-                      type="file"
-                      accept="video/mp4,video/webm,video/quicktime"
-                      multiple
-                      onChange={handleVideoChange}
-                      className="hidden"
-                    />
+                {/* Videos Upload — per property */}
+                <div className="flex flex-col gap-2">
+                  <label style={{ color: "#7c2d12" }} className="text-xs font-bold uppercase tracking-wide">
+                    Property Videos
+                    <span style={{ color: "#a8674a", fontWeight: "normal", textTransform: "none" }}> (up to 2, MP4/WebM/MOV — specific to this property)</span>
                   </label>
+
+                  {videos.length > 0 && (
+                    <div className="flex flex-col gap-2">
+                      {videos.map((v, i) => (
+                        <div
+                          key={i}
+                          style={{ background: "#fff8f5", border: "1px solid #fdd9c8" }}
+                          className="flex items-center justify-between rounded-xl px-4 py-2"
+                        >
+                          <span style={{ color: "#c2511f" }} className="text-sm font-medium">🎥 {v.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => removeVideo(i)}
+                            className="text-red-500 text-sm hover:text-red-700 font-bold"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {videos.length < 2 && (
+                    <label
+                      style={{ background: "#fff8f5", border: "2px dashed #fdd9c8" }}
+                      className="rounded-xl p-4 flex items-center gap-4 cursor-pointer hover:bg-orange-50 transition"
+                    >
+                      <span className="text-2xl">🎥</span>
+                      <div>
+                        <p style={{ color: "#c2511f" }} className="text-sm font-semibold">
+                          {videos.length === 0 ? "Upload a video for this property" : "Add one more video"}
+                        </p>
+                        <p style={{ color: "#d4a090" }} className="text-xs">MP4, WebM, MOV accepted</p>
+                      </div>
+                      <input
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime"
+                        multiple
+                        onChange={handleVideoChange}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {status && (
+                  <p style={{ color: status.startsWith("❌") ? "#ef4444" : "#a8674a" }}
+                    className="text-sm font-medium">{status}</p>
                 )}
-              </div>
 
-              {status && (
-                <p style={{ color: status.startsWith("❌") ? "#ef4444" : "#a8674a" }}
-                  className="text-sm font-medium">{status}</p>
-              )}
-
-              <button
-                onClick={handleSubmit}
-                disabled={status === "Submitting..."}
-                style={{ background: "linear-gradient(135deg, #e8724a, #f59e6c)" }}
-                className="w-full text-white py-3 rounded-xl text-sm font-bold shadow hover:opacity-90 transition disabled:cursor-not-allowed"
-              >
-                {status === "Submitting..." ? "Submitting..." : "Submit Property →"}
-              </button>
+                <button
+                  onClick={handleSubmit}
+                  disabled={status === "Submitting..."}
+                  style={{ background: "linear-gradient(135deg, #e8724a, #f59e6c)" }}
+                  className="w-full text-white py-3 rounded-xl text-sm font-bold shadow hover:opacity-90 transition disabled:cursor-not-allowed"
+                >
+                  {status === "Submitting..." ? "Submitting..." : "Submit Property →"}
+                </button>
               </div>
             </div>
           )}

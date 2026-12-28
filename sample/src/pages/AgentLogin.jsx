@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Footer from "../components/Footer";
 
@@ -6,18 +6,6 @@ const sanitizeInput = (val) =>
   typeof val === "string"
     ? val.replace(/(['";\\]|--|\b(SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|EXEC|UNION)\b)/gi, "")
     : val;
-
-const safeGetStoredUser = () => {
-  try {
-    const raw = window.localStorage.getItem("dwellagent_user");
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch (error) {
-    console.warn("Invalid dwellagent_user in localStorage:", error);
-    return null;
-  }
-};
 
 const AgentLogin = () => {
   const navigate = useNavigate();
@@ -77,21 +65,42 @@ const AgentLogin = () => {
 
       if (data.success) {
         setErrorStatus("");
+
         const user = data?.agent || data?.user || null;
-        if (user) {
-          try {
-            window.localStorage.setItem("dwellagent_user", JSON.stringify(user));
-          } catch (storageError) {
-            console.warn("Could not save user to localStorage:", storageError);
-          }
+
+        if (!data.token || !user) {
+          throw new Error("Login response is missing authentication information.");
         }
-        sessionStorage.setItem("agentUser", JSON.stringify(data.agent));
+
+        try {
+          // Store JWT token
+          window.localStorage.setItem("agentToken", data.token);
+
+          // Preserve existing agent information
+          window.localStorage.setItem(
+            "dwellagent_user",
+            JSON.stringify(user)
+          );
+
+          sessionStorage.setItem(
+            "agentUser",
+            JSON.stringify(user)
+          );
+
+        } catch (storageError) {
+          console.error("Unable to store login information:", storageError);
+          throw new Error("Unable to save login information. Please try again.", {
+            cause: storageError,
+          });
+        }
+
         navigate("/agent-dashboard");
       } else {
         setErrorStatus("❌ " + (data.message || "Login failed"));
       }
     } catch (error) {
-      setErrorStatus("❌ Server error. Please try again.");
+      console.error("Agent login failed:", error);
+      setErrorStatus(`❌ ${error.message || "Server error. Please try again."}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -126,7 +135,8 @@ const AgentLogin = () => {
         setResetStatus("❌ " + (data.message || "Unable to send OTP"));
       }
     } catch (error) {
-      setResetStatus("❌ Server error. Please try again.");
+      console.error("Password reset request failed:", error);
+      setResetStatus(`❌ ${error.message || "Server error. Please try again."}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -157,7 +167,8 @@ const AgentLogin = () => {
         setResetStatus("❌ " + (data.message || "OTP verification failed"));
       }
     } catch (error) {
-      setResetStatus("❌ Server error. Please try again.");
+      console.error("OTP verification failed:", error);
+      setResetStatus(`❌ ${error.message || "Server error. Please try again."}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -204,7 +215,8 @@ const AgentLogin = () => {
         setResetStatus("❌ " + (data.message || "Password update failed"));
       }
     } catch (error) {
-      setResetStatus("❌ Server error. Please try again.");
+      console.error("Password update failed:", error);
+      setResetStatus(`❌ ${error.message || "Server error. Please try again."}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -399,8 +411,8 @@ const AgentLogin = () => {
               {!otpGenerated
                 ? "Enter your registered email to receive an OTP."
                 : !otpVerified
-                ? "Enter the OTP sent to your email."
-                : "Set your new password."}
+                  ? "Enter the OTP sent to your email."
+                  : "Set your new password."}
             </p>
 
             <div style={{ background: "#fdd9c8" }} className="w-full h-px mb-6" />

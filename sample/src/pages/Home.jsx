@@ -1,31 +1,53 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
 import { useNavigate, useLocation } from "react-router-dom";
+import PropertyImage from "../components/PropertyImage";
+
+const BUDGET_PRESETS = [
+  { label: "Any", value: "any", min: "", max: "" },
+  { label: "Under ₹10K", value: "under10", min: "", max: "10000" },
+  { label: "₹10K-₹25K", value: "10to25", min: "10000", max: "25000" },
+  { label: "₹25K-₹50K", value: "25to50", min: "25000", max: "50000" },
+  { label: "Above ₹50K", value: "above50", min: "50000", max: "" },
+  { label: "Custom", value: "custom", min: null, max: null },
+];
 
 export default function Home() {
-  const [citySuggestions, setCitySuggestions] = useState([]);
-  const [areaSuggestions, setAreaSuggestions] = useState([]);
-  const [selectedCity, setSelectedCity] = useState("");
-  const [selectedCityObj, setSelectedCityObj] = useState(null);
-  const [selectedAreaObj, setSelectedAreaObj] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [searchPerformed, setSearchPerformed] = useState(false);
-  const [loadingAreas, setLoadingAreas] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const isReload = performance.getEntriesByType("navigation")[0]?.type === "reload";
+  const initialRouteState = isReload ? null : location.state;
 
-  const [city, setCity] = useState("");
-  const [area, setArea] = useState("");
+  const [citySuggestions, setCitySuggestions] = useState([]);
+  const [areaSuggestions, setAreaSuggestions] = useState([]);
+  const [allAreaSuggestions, setAllAreaSuggestions] = useState([]);
+  const [selectedCity, setSelectedCity] = useState(initialRouteState?.city || "");
+  const [loading, setLoading] = useState(false);
+  const [searchPerformed, setSearchPerformed] = useState(
+    (initialRouteState?.agentRows || []).length > 0,
+  );
+
+  const [city, setCity] = useState(
+    initialRouteState?.cityDisplay || initialRouteState?.city || "",
+  );
+  const [area, setArea] = useState(initialRouteState?.area || "");
 
   // Req 6 — Budget Range
   const [minBudget, setMinBudget] = useState("");
   const [maxBudget, setMaxBudget] = useState("");
-  const [budgetFilter, setBudgetFilter] = useState("custom"); // "custom" | "any" | "under10" | "10to25" | "25to50" | "above50"
+  const [budgetFilter, setBudgetFilter] = useState("any");
 
-  const [agentRows, setAgentRows] = useState([]);
-  const [selectedAgents, setSelectedAgents] = useState([]);
+  const [agentRows, setAgentRows] = useState(initialRouteState?.agentRows || []);
+  const [selectedAgents, setSelectedAgents] = useState(initialRouteState?.selectedAgents || []);
   const [propertyTypes, setPropertyTypes] = useState([]);
-  const [selectedPropertyTypeIds, setSelectedPropertyTypeIds] = useState([]);
+  const [selectedPropertyTypeIds, setSelectedPropertyTypeIds] = useState(() => {
+    if (Array.isArray(initialRouteState?.propertyTypeIds)) {
+      return initialRouteState.propertyTypeIds;
+    }
+    return initialRouteState?.propertyTypeId
+      ? [initialRouteState.propertyTypeId]
+      : [];
+  });
 
   // Map of "agentId::propertyTypeId" -> timestamp (ms) of the last PAID selection
   // for the current city + area. Used to rotate agents: never selected first,
@@ -52,59 +74,44 @@ export default function Home() {
         .map((id) => previouslySelectedKeys.get(makeRowKey(id, ptId)) || 0)
     );
 
-  // Budget preset ranges (monthly rent)
-  const BUDGET_PRESETS = [
-    { label: "Any", value: "any", min: "", max: "" },
-    { label: "Under ₹10K", value: "under10", min: "", max: "10000" },
-    { label: "₹10K–₹25K", value: "10to25", min: "10000", max: "25000" },
-    { label: "₹25K–₹50K", value: "25to50", min: "25000", max: "50000" },
-    { label: "Above ₹50K", value: "above50", min: "50000", max: "" },
-    { label: "Custom", value: "custom", min: null, max: null },
-  ];
-
   const applyBudgetPreset = (preset) => {
     setBudgetFilter(preset.value);
     if (preset.min !== null) setMinBudget(preset.min);
     if (preset.max !== null) setMaxBudget(preset.max);
   };
 
-  const getActiveBudget = () => {
+  const getActiveBudget = useCallback(() => {
     if (budgetFilter === "custom") return { min: minBudget, max: maxBudget };
     const preset = BUDGET_PRESETS.find((p) => p.value === budgetFilter);
     return { min: preset?.min || "", max: preset?.max || "" };
-  };
+  }, [budgetFilter, minBudget, maxBudget]);
 
   const cityDebounce = useRef(null);
-  const areaDebounce = useRef(null);
+  const cityRequest = useRef(null);
 
   const fetchCities = async (searchValue) => {
     const query = searchValue?.trim();
     if (!query || query.length < 1) { setCitySuggestions([]); return; }
+    cityRequest.current?.abort();
+    const request = new AbortController();
+    cityRequest.current = request;
     try {
-      const res = await axios.get(`${API_BASE}/api/location`, { params: { q: query }, timeout: 10000 });
+      const res = await axios.get(`${API_BASE}/api/location`, {
+        params: { q: query },
+        timeout: 10000,
+        signal: request.signal,
+      });
       setCitySuggestions(res.data || []);
     } catch (err) {
+      if (axios.isCancel(err)) return;
       console.error("Error fetching cities:", err.message);
       setCitySuggestions([]);
     }
   };
 
-  const fetchAreas = async (cityValue) => {
-    if (!cityValue) { setAreaSuggestions([]); return; }
-    setLoadingAreas(true);
-    try {
-      const res = await axios.get(`${API_BASE}/api/areas`, { params: { city: cityValue }, timeout: 15000 });
-      setAreaSuggestions(res.data || []);
-    } catch (err) {
-      setAreaSuggestions([]);
-    } finally {
-      setLoadingAreas(false);
-    }
-  };
-
-  const fetchAgents = useCallback(async () => {
+  const fetchAgents = useCallback(async (purposeIds = selectedPropertyTypeIds) => {
     if (!selectedCity || !area) { alert("Please select both city and area"); return; }
-    if (selectedPropertyTypeIds.length === 0) { alert("Please select at least one purpose"); return; }
+    if (purposeIds.length === 0) { alert("Please select at least one purpose"); return; }
 
     const { min, max } = getActiveBudget();
 
@@ -113,7 +120,7 @@ export default function Home() {
       setSearchPerformed(true);
       setSelectedAgents([]);
       const responses = await Promise.all(
-        selectedPropertyTypeIds.map((ptId) =>
+        purposeIds.map((ptId) =>
           axios.get(`${API_BASE}/api/agents`, {
             params: {
               city: selectedCity, area, propertyTypeId: ptId,
@@ -150,7 +157,7 @@ export default function Home() {
 
       // Previously selected (paid) agents for this city + area + purpose
       const prevResponses = await Promise.all(
-        selectedPropertyTypeIds.map((ptId) =>
+        purposeIds.map((ptId) =>
           axios.get(`${API_BASE}/api/transactions/previous-agents`, {
             params: { city: selectedCity, area, propertyTypeId: ptId }, timeout: 5000,
           })
@@ -174,15 +181,15 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  }, [API_BASE, selectedCity, area, selectedPropertyTypeIds, propertyTypes, minBudget, maxBudget, budgetFilter]);
+  }, [API_BASE, selectedCity, area, selectedPropertyTypeIds, propertyTypes, getActiveBudget]);
 
-  const fetchProperties = useCallback(async () => {
+  const fetchProperties = useCallback(async (purposeIds = selectedPropertyTypeIds) => {
     if (!selectedCity || !area) return;
     const { min, max } = getActiveBudget();
     try {
       setLoading(true);
       const responses = await Promise.all(
-        (selectedPropertyTypeIds.length ? selectedPropertyTypeIds : [""]).map((ptId) =>
+        (purposeIds.length ? purposeIds : [""]).map((ptId) =>
           axios
             .get(`${API_BASE}/api/properties/search`, {
               params: {
@@ -211,37 +218,39 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
-  }, [API_BASE, selectedCity, area, selectedPropertyTypeIds, minBudget, maxBudget, budgetFilter]);
+  }, [API_BASE, selectedCity, area, selectedPropertyTypeIds, getActiveBudget]);
 
   useEffect(() => {
-    const isReload = performance.getEntriesByType("navigation")[0]?.type === "reload";
     if (isReload) {
-      setCity(""); setArea(""); setAgentRows([]); setSelectedAgents([]);
-      setSelectedCity(""); setSearchPerformed(false);
-      setPreviouslySelectedKeys(new Map());
-      setPropertyResults([]); setViewMode("agents");
-      setMinBudget(""); setMaxBudget(""); setBudgetFilter("any");
       window.history.replaceState(null, "");
     }
-  }, []);
+  }, [isReload]);
 
   useEffect(() => {
-    const isReload = performance.getEntriesByType("navigation")[0]?.type === "reload";
-    if (isReload) return;
-    if (location.state) {
-      // `city` in state is the plain city; `cityDisplay` is what the input box shows
-      setCity(location.state.cityDisplay || location.state.city || "");
-      setArea(location.state.area || "");
-      setAgentRows(location.state.agentRows || []);
-      setSelectedAgents(location.state.selectedAgents || []);
-      setSelectedCity(location.state.city || "");
-      setSearchPerformed((location.state.agentRows || []).length > 0);
-      if (location.state.propertyTypeIds) setSelectedPropertyTypeIds(location.state.propertyTypeIds);
-      else if (location.state.propertyTypeId) setSelectedPropertyTypeIds([location.state.propertyTypeId]);
-    }
-  }, [location.state]);
+    if (!selectedCity) return undefined;
 
-  useEffect(() => { if (selectedCity) fetchAreas(selectedCity); }, [selectedCity]);
+    const request = new AbortController();
+    const loadAreas = async () => {
+      try {
+        const res = await axios.get(`${API_BASE}/api/areas`, {
+          params: { city: selectedCity },
+          timeout: 15000,
+          signal: request.signal,
+        });
+        const areas = Array.isArray(res.data) ? res.data : [];
+        setAllAreaSuggestions(areas);
+        setAreaSuggestions(areas);
+      } catch (error) {
+        if (!axios.isCancel(error)) {
+          console.error("Error fetching areas:", error.message);
+          setAreaSuggestions([]);
+        }
+      }
+    };
+
+    loadAreas();
+    return () => request.abort();
+  }, [API_BASE, selectedCity]);
 
   useEffect(() => {
     axios.get(`${API_BASE}/api/property-types`)
@@ -259,27 +268,18 @@ export default function Home() {
       });
   }, [API_BASE]);
 
-  useEffect(() => {
-    if (selectedCity && area && searchPerformed) {
-      fetchAgents();
-      if (viewMode === "properties") {
-        fetchProperties();
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedPropertyTypeIds]);
-
   const getSuggestionLabel = (item) => {
     const displayName = item?.displayName || item?.display_name || item?.city || item?.name || "";
     return displayName.trim();
   };
 
   const handleCityChange = (val) => {
+    cityRequest.current?.abort();
     setCity(val);
     setSelectedCity("");
-    setSelectedCityObj(null);
     setArea("");
     setAreaSuggestions([]);
+    setAllAreaSuggestions([]);
     setAgentRows([]);
     setSelectedAgents([]);
     setSearchPerformed(false);
@@ -288,21 +288,22 @@ export default function Home() {
 
     if (cityDebounce.current) clearTimeout(cityDebounce.current);
     if (val && val.length >= 2) {
-      cityDebounce.current = setTimeout(() => fetchCities(val), 350);
+      cityDebounce.current = setTimeout(() => fetchCities(val), 200);
     } else {
       setCitySuggestions([]);
     }
   };
 
   const handleCitySelect = (suggestion) => {
+    cityRequest.current?.abort();
     const displayName = suggestion?.displayName || suggestion?.display_name || suggestion?.city_name || suggestion?.city || suggestion?.name || "";
     const plainCity = suggestion?.city || suggestion?.city_name || displayName.split(",")[0].trim();
 
     setCity(displayName);
     setSelectedCity(plainCity);
-    setSelectedCityObj(suggestion || { city: plainCity, displayName });
     setCitySuggestions([]);
     setArea("");
+    setAllAreaSuggestions([]);
     setAgentRows([]);
     setSelectedAgents([]);
     setSearchPerformed(false);
@@ -312,54 +313,41 @@ export default function Home() {
 
   const handleAreaChange = (val) => {
     setArea(val);
-    setSelectedAreaObj(null);
-    if (areaDebounce.current) clearTimeout(areaDebounce.current);
-
-    if (selectedCityObj && val && val.length >= 2) {
-      const cityForArea = selectedCityObj.city || selectedCityObj.displayName || selectedCity;
-      areaDebounce.current = setTimeout(async () => {
-        try {
-          const res = await axios.get(`${API_BASE}/api/areas`, {
-            params: { city: cityForArea },
-            timeout: 15000,
-          });
-          const list = res.data || [];
-          const filtered = list.filter((item) =>
-            String(item).toLowerCase().includes(val.toLowerCase())
-          );
-          setAreaSuggestions(filtered);
-        } catch (err) {
-          console.error("Area search failed", err.message);
-          setAreaSuggestions([]);
-        }
-      }, 250);
-    } else if (selectedCityObj && (!val || val.length < 2)) {
-      fetchAreas(selectedCityObj.city || selectedCityObj.displayName || selectedCity);
-    } else {
-      setAreaSuggestions([]);
-    }
+    const query = val.trim().toLowerCase();
+    setAreaSuggestions(
+      query.length < 2
+        ? allAreaSuggestions
+        : allAreaSuggestions.filter((item) => String(item).toLowerCase().includes(query))
+    );
   };
 
   const handleAreaSelect = (areaName) => {
     const selectedValue = typeof areaName === "string" ? areaName : (areaName.displayName || areaName.areaName || "");
     setArea(selectedValue);
-    setSelectedAreaObj(typeof areaName === "string" ? { displayName: selectedValue, areaName: selectedValue } : areaName);
     setAreaSuggestions([]);
   };
 
   const handleSubmit = (e) => { e.preventDefault(); fetchAgents(); };
 
   const togglePurpose = (propertyTypeId) => {
-    setSelectedPropertyTypeIds((prev) => {
-      if (prev.includes(propertyTypeId)) {
-        if (prev.length === 1) return prev;
-        setSelectedAgents((prevSelected) =>
-          prevSelected.filter((key) => !key.endsWith(`::${propertyTypeId}`))
-        );
-        return prev.filter((id) => id !== propertyTypeId);
-      }
-      return [...prev, propertyTypeId];
-    });
+    const removing = selectedPropertyTypeIds.includes(propertyTypeId);
+    if (removing && selectedPropertyTypeIds.length === 1) return;
+
+    const nextIds = removing
+      ? selectedPropertyTypeIds.filter((id) => id !== propertyTypeId)
+      : [...selectedPropertyTypeIds, propertyTypeId];
+
+    setSelectedPropertyTypeIds(nextIds);
+    if (removing) {
+      setSelectedAgents((prevSelected) =>
+        prevSelected.filter((key) => !key.endsWith(`::${propertyTypeId}`))
+      );
+    }
+
+    if (searchPerformed) {
+      fetchAgents(nextIds);
+      if (viewMode === "properties") fetchProperties(nextIds);
+    }
   };
 
   // Rotation: never-selected agents first (original order kept, sort is stable),
@@ -739,7 +727,8 @@ export default function Home() {
                     {/* Media section */}
                     {hasPhotos && playingVideo !== prop._id && (
                       <div className="relative">
-                        <img
+                        <PropertyImage
+                          key={prop.photoUrls[currentPhotoIdx]}
                           src={prop.photoUrls[currentPhotoIdx]}
                           alt={`Property photo ${currentPhotoIdx + 1}`}
                           className="w-full h-56 object-cover"
@@ -752,13 +741,13 @@ export default function Home() {
                                 ...prev, [prop._id]: Math.max(0, (prev[prop._id] || 0) - 1)
                               }))}
                               className="absolute left-2 top-1/2 -translate-y-1/2 bg-black/40 text-white rounded-full w-8 h-8 flex items-center justify-center hover:bg-black/60 transition text-lg"
-                            >‹</button>
+                            >â€¹</button>
                             <button
                               onClick={() => setActivePhotoIndex((prev) => ({
                                 ...prev, [prop._id]: Math.min(prop.photoUrls.length - 1, (prev[prop._id] || 0) + 1)
                               }))}
                               className="absolute right-2 top-1/2 -translate-y-1/2 bg-black/40 text-white rounded-full w-8 h-8 flex items-center justify-center hover:bg-black/60 transition text-lg"
-                            >›</button>
+                            >â€º</button>
                             {/* Dots */}
                             <div className="absolute bottom-2 left-0 right-0 flex justify-center gap-1">
                               {prop.photoUrls.map((_, i) => (
@@ -773,7 +762,7 @@ export default function Home() {
                         )}
                         {/* Photo count */}
                         <div className="absolute top-2 right-2 bg-black/50 text-white text-xs px-2 py-1 rounded-full">
-                          📷 {currentPhotoIdx + 1}/{prop.photoUrls.length}
+                          ðŸ“· {currentPhotoIdx + 1}/{prop.photoUrls.length}
                         </div>
                         {/* Video button */}
                         {hasVideos && (
@@ -782,7 +771,7 @@ export default function Home() {
                             style={{ background: "rgba(232,114,74,0.9)" }}
                             className="absolute bottom-2 left-2 text-white text-xs font-bold px-3 py-1.5 rounded-full flex items-center gap-1 hover:opacity-90 transition"
                           >
-                            ▶ Watch Video
+                            â–¶ Watch Video
                           </button>
                         )}
                       </div>
@@ -811,7 +800,7 @@ export default function Home() {
                         style={{ background: "#fff8f5", borderBottom: "1px solid #fdd9c8" }}
                         className="w-full h-32 flex flex-col items-center justify-center gap-1"
                       >
-                        <span className="text-3xl">📷</span>
+                        <span className="text-3xl">ðŸ“·</span>
                         <p style={{ color: "#a8674a" }} className="text-xs font-medium">
                           No photos available for this property
                         </p>
@@ -821,7 +810,7 @@ export default function Home() {
                             style={{ background: "rgba(232,114,74,0.9)" }}
                             className="text-white text-xs font-bold px-3 py-1.5 rounded-full flex items-center gap-1 hover:opacity-90 transition mt-1"
                           >
-                            ▶ Watch Video
+                            â–¶ Watch Video
                           </button>
                         )}
                       </div>
@@ -848,7 +837,7 @@ export default function Home() {
                             style={{ background: "#fff8f5", color: "#c2511f", border: "1px solid #fdd9c8" }}
                             className="text-xs font-semibold px-3 py-1 rounded-full"
                           >
-                            🛏️ {prop.bhk}
+                            ðŸ›ï¸ {prop.bhk}
                           </span>
                         )}
                       </div>
@@ -873,7 +862,7 @@ export default function Home() {
                         }}
                         className="mt-1 flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold w-full"
                       >
-                        📍 View on Map <span className="text-[10px] font-semibold">(Coming Soon)</span>
+                        ðŸ“ View on Map <span className="text-[10px] font-semibold">(Coming Soon)</span>
                       </button>
                     </div>
                   </div>
@@ -896,7 +885,7 @@ export default function Home() {
             </div>
             <h2 style={{ color: "#7c2d12" }} className="text-xl font-extrabold mb-2">Confirm Your Details</h2>
             <p style={{ color: "#a8674a" }} className="text-sm mb-6 leading-relaxed">
-              Proceed to enter your details and receive agent contacts via SMS & WhatsApp.
+              Proceed to enter your details and receive agent contacts via SMS.
             </p>
             <div style={{ background: "#fdd9c8" }} className="w-full h-px mb-6" />
             <button

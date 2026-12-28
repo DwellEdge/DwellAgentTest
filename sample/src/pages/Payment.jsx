@@ -8,12 +8,12 @@ export default function Payment() {
   const agents = location.state?.agents || [];
   const city = location.state?.city || "";
   const area = location.state?.area || "";
-  const propertyTypeId = location.state?.propertyTypeId || "";
   const name = location.state?.name || "";
   const phone = location.state?.phone || "";
 
   const amountPerAgent = 3;
   const totalAmount = agents.length * amountPerAgent;
+  const hasSelectedAgents = Array.isArray(agents) && agents.length > 0;
 
   const [sending, setSending] = useState(false);
   const [showSuccessPopup, setShowSuccessPopup] = useState(false);
@@ -23,23 +23,46 @@ export default function Payment() {
   const API_BASE = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE || "http://localhost:5002").replace(/\/$/, "");
 
   useEffect(() => {
-    if (!location.state || agents.length === 0) {
+    if (!location.state || !hasSelectedAgents) {
       navigate("/home", { replace: true });
     }
-  }, []);
+  }, [location.state, hasSelectedAgents, navigate]);
 
   const handleProceedToPay = async () => {
+    if (!hasSelectedAgents || totalAmount <= 0) {
+      setErrorMsg("❌ No agents selected. Please choose an agent first.");
+      return;
+    }
+
+    const razorpayKey = import.meta.env.VITE_RAZORPAY_KEY_ID || "";
+    if (!razorpayKey) {
+      setErrorMsg("❌ Payment gateway is not configured yet. Please contact support.");
+      return;
+    }
+
     setSending(true);
     setErrorMsg("");
 
     try {
-      // 1. Load Razorpay script if needed
+      // 1. Load Razorpay script if needed, but avoid duplicate script tags
       if (!window.Razorpay) {
         await new Promise((resolve, reject) => {
+          const existingScript = document.querySelector(
+            'script[src="https://checkout.razorpay.com/v1/checkout.js"]'
+          );
+
+          if (existingScript) {
+            existingScript.addEventListener("load", resolve, { once: true });
+            existingScript.addEventListener("error", () => reject(new Error("Razorpay script failed to load")), {
+              once: true,
+            });
+            return;
+          }
+
           const script = document.createElement("script");
           script.src = "https://checkout.razorpay.com/v1/checkout.js";
           script.onload = resolve;
-          script.onerror = reject;
+          script.onerror = () => reject(new Error("Razorpay script failed to load"));
           document.body.appendChild(script);
         });
       }
@@ -51,14 +74,14 @@ export default function Payment() {
         body: JSON.stringify({ amount: totalAmount }),
       });
       const orderData = await orderRes.json();
-      if (!orderData.success) {
+      if (!orderRes.ok || !orderData.success) {
         throw new Error(orderData.message || "Order creation failed");
       }
       const { order } = orderData;
 
       // 3. Open checkout
       const rzp = new window.Razorpay({
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID || "",
+        key: razorpayKey,
         amount: order.amount,
         currency: order.currency,
         name: "DwellAgent",
@@ -82,55 +105,14 @@ export default function Payment() {
                 phone,
                 name,
                 agents,
+                city,
+                area,
+                amountReceived: totalAmount,
               }),
             });
             const verifyData = await verifyRes.json();
             if (!verifyData.success) {
               throw new Error(verifyData.message || "Verification failed");
-            }
-
-            // 3b. Save the transaction history record
-            const agentSelections = agents.map((agent) => ({
-              agentId: agent.agentId || agent._id,
-              propertyTypeId: agent.propertyTypeId || "",
-              propertyType: agent.propertyTypeName || "",
-            }));
-
-            const propertyTypeSummary = [
-              ...new Set(
-                agentSelections.map((s) => s.propertyType).filter(Boolean)
-              ),
-            ].join(", ");
-
-            let saved = false;
-            try {
-              const txRes = await fetch(`${API_BASE}/api/transactions`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  transactionId: paymentId,
-                  city,
-                  area,
-                  propertyType: propertyTypeSummary,
-                  agentSelections,
-                  noOfAgentsSelected: agents.length,
-                  agentIds: agents.map((agent) => agent.agentId || agent._id),
-                  mobileNumber: phone,
-                  amountReceived: totalAmount,
-                }),
-              });
-              const txData = await txRes.json().catch(() => ({}));
-              saved = txRes.ok && txData.success === true;
-              if (!saved) console.error("Transaction save failed:", txData);
-            } catch (err) {
-              console.error("Transaction save error", err);
-            }
-
-            // 3c. Success popup only once the transaction is saved
-            if (!saved) {
-              throw new Error(
-                `Your payment was received (ID: ${paymentId}) but we could not record it. Please contact support with this payment ID.`
-              );
             }
 
             setPaidAgents(

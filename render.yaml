@@ -1,6 +1,6 @@
-services:
+﻿services:
   - type: web
-    name: dwellagent-backend
+    name: dwellagenttest-backend
     env: node
     plan: free
     region: oregon
@@ -18,11 +18,15 @@ services:
         sync: false
       - key: JWT_SECRET
         sync: false
-      - key: TWILIO_ACCOUNT_SID
+      - key: MSG91_AUTH_KEY
         sync: false
-      - key: TWILIO_AUTH_TOKEN
+      - key: MSG91_SENDER_ID
         sync: false
-      - key: TWILIO_PHONE
+      - key: MSG91_AGENT_TEMPLATE_ID
+        sync: false
+      - key: MSG91_CUSTOMER_TEMPLATE_ID
+        sync: false
+      - key: MSG91_ENTITY_ID
         sync: false
       - key: EMAIL_USER
         sync: false
@@ -38,3 +42,4 @@ services:
         sync: false
       - key: CORS_ORIGINS
         value: http://localhost:5173,http://localhost:5178,https://dwell-agent-vercel.vercel.app,https://dwelledge.github.io,https://dwelledge.github.io/DwellAgentTest
+

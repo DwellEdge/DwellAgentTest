@@ -1,10 +1,12 @@
 const PropertyDetails = require("../models/PropertyDetails");
 const Agent = require("../models/Agent");
-const client = require("../services/twilioService");
+const mongoose = require("mongoose");
+const { buildCityMatch } = require("../services/locationService");
 const { getGridFSBucket, getBaseUrlFromRequest } = require("../config/gridfs");
 
 const purposeMap = { P01: "Rent", P02: "Lease", P03: "Sale" };
 const VALID_BHK = ["1BHK", "2BHK", "3BHK", "4BHK", "5BHK"];
+const LOCATION_COLLATION = { locale: "en", strength: 2 };
 
 const normalizePurpose = (value) => {
   if (!value) return null;
@@ -36,12 +38,30 @@ const uploadToGridFS = (file) => {
 
       uploadStream.on("error", reject);
 
-      uploadStream.on("finish", () => {
-        resolve({
-          id: uploadStream.id.toString(),
-          filename,
-          contentType: file.mimetype,
-        });
+      uploadStream.on("finish", async () => {
+        try {
+          const storedFile = await bucket
+            .find({ _id: uploadStream.id })
+            .next();
+          const hasChunks = await mongoose.connection.db
+            .collection("propertyMedia.chunks")
+            .findOne(
+              { files_id: uploadStream.id },
+              { projection: { _id: 1 } },
+            );
+
+          if (!storedFile || storedFile.length !== file.buffer.length || !hasChunks) {
+            throw new Error("Uploaded media is incomplete in GridFS");
+          }
+
+          resolve({
+            id: uploadStream.id.toString(),
+            filename,
+            contentType: file.mimetype,
+          });
+        } catch (error) {
+          reject(error);
+        }
       });
 
       uploadStream.end(file.buffer);
@@ -57,7 +77,9 @@ const buildMediaUrls = (files = [], req) => {
   return (files || [])
     .filter(Boolean)
     .map((file) => {
-      const raw = typeof file === "string" ? file : file.path || file.filename || "";
+      const raw = typeof file === "string"
+        ? file
+        : file.id || file.path || file.filename || "";
       if (!raw) return "";
       if (/^https?:\/\//i.test(raw)) return raw;
 
@@ -68,7 +90,8 @@ const buildMediaUrls = (files = [], req) => {
         return `${baseUrl}/api/property-media/${normalized}`;
       }
 
-      const cleanFile = normalized.replace(/^uploads\//i, "");
+      const uploadsPath = normalized.match(/(?:^|\/)uploads\/(.+)$/i);
+      const cleanFile = uploadsPath ? uploadsPath[1] : normalized;
       return `${baseUrl}/uploads/${cleanFile}`;
     })
     .filter(Boolean);
@@ -169,42 +192,6 @@ const addProperty = async (req, res) => {
 
     // Respond immediately so frontend doesn't wait
     res.status(201).json({ success: true, data: property });
-
-    // SMS after response
-    try {
-      const agent = await Agent.findOne({ agentId }).lean();
-      console.log(
-        "Agent found for SMS:",
-        agent ? agent.firstName : "NOT FOUND",
-      );
-
-      if (agent && agent.mobileNumber) {
-        const smsMessage =
-          `Hi ${agent.firstName}, your property has been successfully registered on DwellAgent!\n\n` +
-          `Property Details:\n` +
-          `Available For: ${propertyAvailableFor}\n` +
-          `BHK: ${bhk}\n` +
-          `Cost: Rs.${Number(propertyCost).toLocaleString()}\n` +
-          `Address: ${propertyAddress}, ${area}, ${city} - ${pinCode}\n` +
-          `Photos uploaded: ${photos.length}\n` +
-          `Your listing will be visible to customers for 90 days.\n\n` +
-          `Thank you for using DwellAgent!`;
-
-        await client.messages.create({
-          body: smsMessage,
-          from: process.env.TWILIO_PHONE,
-          to: `+91${agent.mobileNumber}`,
-        });
-        console.log(`Property SMS sent to +91${agent.mobileNumber}`);
-      } else {
-        console.log(
-          "SMS skipped — agent not found or no mobile. agentId:",
-          agentId,
-        );
-      }
-    } catch (smsErr) {
-      console.error("Property SMS error:", smsErr.message);
-    }
   } catch (error) {
     console.error("Add property error:", error.message);
     res.status(500).json({ success: false, message: error.message });
@@ -248,11 +235,22 @@ const searchProperties = async (req, res) => {
 
     if (!city || !area) return res.json([]);
 
+    if (
+      (minBudget !== null && !Number.isFinite(minBudget)) ||
+      (maxBudget !== null && !Number.isFinite(maxBudget)) ||
+      (minBudget !== null && maxBudget !== null && minBudget > maxBudget)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid budget range",
+      });
+    }
+
     const purpose = normalizePurpose(propertyTypeId) || purposeMap[propertyTypeId] || null;
 
     const filter = {
-      city: { $regex: `^${city}$`, $options: "i" },
-      area: { $regex: `^${area}$`, $options: "i" },
+      city: buildCityMatch(city),
+      area,
       expiryDate: { $gt: new Date() },
     };
 
@@ -270,7 +268,9 @@ const searchProperties = async (req, res) => {
       if (maxBudget !== null) filter.propertyCost.$lte = maxBudget;
     }
 
-    const properties = await PropertyDetails.find(filter).lean();
+    const properties = await PropertyDetails.find(filter)
+      .collation(LOCATION_COLLATION)
+      .lean();
 
     console.log({
       route: "GET /api/properties/search",

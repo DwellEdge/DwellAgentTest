@@ -2,8 +2,9 @@ const crypto = require("crypto");
 const {
   saveCustomer,
   getFullAgents,
-  sendCustomerMessages,
 } = require("./messageHelper");
+const { sendMsg91SMS } = require("../services/msg91Service");
+const TransactionHistory = require("../models/TransactionHistory");
 
 // Lazy-load Razorpay so the server doesn't crash if the dependency
 // isn't installed yet.
@@ -65,6 +66,9 @@ const verifyPayment = async (req, res) => {
       phone,
       name,
       agents,
+      city,
+      area,
+      amountReceived,
     } = req.body;
 
     if (!phone || phone.length !== 10 || isNaN(phone)) {
@@ -81,24 +85,78 @@ const verifyPayment = async (req, res) => {
     }
 
     // Payment is verified from here on. Nothing below may fail the response.
-    try {
-      await saveCustomer({ phone, name });
-    } catch (err) {
-      console.error("saveCustomer failed (ignored):", err.message);
-    }
+    const [, fullAgents] = await Promise.all([
+      saveCustomer({ phone, name }).catch((saveError) => {
+        console.error("saveCustomer failed (ignored):", saveError.message);
+        return null;
+      }),
+      getFullAgents(agents),
+    ]);
 
-    const fullAgents = await getFullAgents(agents);
+    const agentSelections = (agents || []).map((agent) => ({
+      agentId: agent.agentId || agent._id,
+      propertyTypeId: agent.propertyTypeId || "",
+      propertyType: agent.propertyTypeName || "",
+    }));
+    const propertyTypeSummary = [...new Set(
+      agentSelections.map((selection) => selection.propertyType).filter(Boolean),
+    )].join(", ");
 
-    // Twilio is OFF unless ENABLE_TWILIO=true is set in the environment
-    if (process.env.ENABLE_TWILIO === "true") {
-      try {
-        await sendCustomerMessages({ phone, name, fullAgents });
-      } catch (err) {
-        console.error("Notification failed (ignored):", err.message);
-      }
-    }
+    await TransactionHistory.findOneAndUpdate(
+      { transactionId: razorpay_payment_id },
+      {
+        $setOnInsert: {
+          transactionId: razorpay_payment_id,
+          city: String(city || "").split(",")[0].trim(),
+          area,
+          propertyType: propertyTypeSummary,
+          agentSelections,
+          noOfAgentsSelected: agentSelections.length,
+          agentIds: agentSelections.map((selection) => selection.agentId),
+          mobileNumber: phone,
+          amountReceived,
+        },
+      },
+      { upsert: true, returnDocument: "after" },
+    );
 
     res.json({ success: true, agents: fullAgents });
+
+    // Send selected-agent contact details through MSG91.
+    if (process.env.MSG91_CUSTOMER_TEMPLATE_ID) {
+      const smsTasks = (fullAgents || []).map((agent) => {
+        const agentName = [
+          agent.firstName,
+          agent.lastName,
+        ].filter(Boolean).join(" ").trim();
+
+        const agentMobile = String(agent.mobileNumber || "")
+          .replace(/\D/g, "")
+          .slice(-10);
+
+        if (!agentName || !/^\d{10}$/.test(agentMobile)) {
+          console.warn("Skipping customer SMS for an agent with incomplete contact details.");
+          return Promise.resolve();
+        }
+
+        return sendMsg91SMS({
+          templateId: process.env.MSG91_CUSTOMER_TEMPLATE_ID,
+          mobileNumber: phone,
+          variables: {
+            VAR1: agentName.slice(0, 40),
+            VAR2: agentMobile,
+          },
+        }).catch((smsError) => {
+          console.error("MSG91 customer SMS failed:", smsError.message);
+        });
+      });
+
+      Promise.all(smsTasks).catch((smsError) => {
+        console.error("MSG91 customer notification error:", smsError.message);
+      });
+    } else {
+      console.error("MSG91_CUSTOMER_TEMPLATE_ID is not configured.");
+    }
   } catch (err) {
     console.error("verifyPayment error", err);
     res.status(500).json({ success: false, message: err.message });

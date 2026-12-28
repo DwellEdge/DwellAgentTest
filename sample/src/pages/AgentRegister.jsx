@@ -112,7 +112,7 @@ export default function AgentRegister() {
     setStatus("");
   };
 
-  const submitRegistration = async () => {
+  const submitRegistration = async (paymentResponse) => {
     const {
       firstName, lastName, email, mobileNumber,
       officeAddress, homeAddress, password, referral,
@@ -132,6 +132,22 @@ export default function AgentRegister() {
       formData.append("referral", referral.trim());
       formData.append("photo", photo);
       formData.append("idDocument", idDocument);
+      formData.append("planId", selectedPlan.id);
+
+      formData.append(
+        "razorpay_order_id",
+        paymentResponse.razorpay_order_id
+      );
+
+      formData.append(
+        "razorpay_payment_id",
+        paymentResponse.razorpay_payment_id
+      );
+
+      formData.append(
+        "razorpay_signature",
+        paymentResponse.razorpay_signature
+      );
 
       const res = await fetch(`${API_BASE}/api/agent-auth/register`, {
         method: "POST",
@@ -146,8 +162,9 @@ export default function AgentRegister() {
       } else {
         setStatus("❌ " + (data.message || "Registration failed"));
       }
-    } catch (err) {
-      setStatus("❌ Server error. Please try again.");
+    } catch (error) {
+      console.error("Agent registration failed:", error);
+      setStatus(`❌ ${error.message || "Server error. Please try again."}`);
     }
   };
 
@@ -175,11 +192,18 @@ export default function AgentRegister() {
     setStatus("Preparing payment...");
 
     try {
-      const orderRes = await fetch(`${API_BASE}/api/payments/create-order`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: selectedPlan.amount }),
-      });
+      const orderRes = await fetch(
+  `${API_BASE}/api/agent-auth/create-registration-order`,
+  {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      planId: selectedPlan.id,
+    }),
+  }
+);
 
       const orderData = await orderRes.json();
       if (!orderData.success) {
@@ -203,9 +227,12 @@ export default function AgentRegister() {
         name: "DwellAgent",
         description: `Agent registration plan - ${selectedPlan.label}`,
         order_id: orderData.order.id,
-        handler: async function () {
-          await submitRegistration();
-          setPaymentLoading(false);
+        handler: async function (paymentResponse) {
+          try {
+            await submitRegistration(paymentResponse);
+          } finally {
+            setPaymentLoading(false);
+          }
         },
         prefill: {
           name: `${form.firstName} ${form.lastName}`.trim(),
@@ -221,11 +248,15 @@ export default function AgentRegister() {
       };
 
       const rzp = new window.Razorpay(options);
+      rzp.on("payment.failed", (response) => {
+        setStatus(`❌ ${response.error?.description || "Payment failed. Please try again."}`);
+        setPaymentLoading(false);
+      });
       rzp.open();
       setStatus("Waiting for payment...");
-      setPaymentLoading(false);
-    } catch (err) {
-      setStatus("❌ Payment gateway error. Please try again.");
+    } catch (error) {
+      console.error("Registration payment failed:", error);
+      setStatus(`❌ ${error.message || "Payment gateway error. Please try again."}`);
       setPaymentLoading(false);
     }
   };

@@ -45,6 +45,12 @@ const propertyDetailsSchema = new mongoose.Schema({
   },
 });
 
+propertyDetailsSchema.index({ city: 1 });
+propertyDetailsSchema.index(
+  { city: 1, area: 1, expiryDate: 1 },
+  { collation: { locale: "en", strength: 2 } },
+);
+
 module.exports = mongoose.model(
   "PropertyDetails",
   propertyDetailsSchema,

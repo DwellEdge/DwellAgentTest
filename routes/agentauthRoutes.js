@@ -3,6 +3,7 @@ const router = express.Router();
 const multer = require("multer");
 const path = require("path");
 const {
+  createRegistrationOrder,
   registerAgent,
   loginAgent,
   forgotPassword,
@@ -58,6 +59,8 @@ const handleUpload = (req, res, next) => {
     next();
   });
 };
+
+router.post("/create-registration-order", createRegistrationOrder);
 
 router.post("/register", handleUpload, registerAgent);
 router.post("/login", loginAgent);

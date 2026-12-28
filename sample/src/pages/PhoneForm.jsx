@@ -18,11 +18,11 @@ export default function PhoneForm() {
 
   const handleSubmit = () => {
     if (!name.trim()) {
-      setStatus("❌ Please enter your name");
+      setStatus("âŒ Please enter your name");
       return;
     }
     if (phone.length !== 10 || isNaN(phone)) {
-      setStatus("❌ Enter a valid 10-digit number");
+      setStatus("âŒ Enter a valid 10-digit number");
       return;
     }
 
@@ -72,7 +72,7 @@ export default function PhoneForm() {
           }}
           className="flex items-center gap-2 px-4 py-2 rounded-full shadow-md text-sm font-bold hover:shadow-lg transition"
         >
-          ← Back
+          â† Back
         </button>
       </nav>
 
@@ -92,7 +92,7 @@ export default function PhoneForm() {
             </h1>
             <p style={{ color: "#a8674a" }} className="text-base leading-relaxed">
               Enter your name and phone number to receive instant agent contacts
-              and property updates via SMS & WhatsApp.
+              and selected agent contact details via SMS.
             </p>
             {[
               { icon: "💬", text: "Instant WhatsApp notifications" },
@@ -125,7 +125,7 @@ export default function PhoneForm() {
                 Get In Touch
               </h2>
               <p style={{ color: "#a8674a" }} className="mt-1 text-sm">
-                Submit your details and we'll reach out via SMS & WhatsApp
+                Submit your details to receive agent contact notifications via SMS
               </p>
             </div>
 
@@ -139,7 +139,7 @@ export default function PhoneForm() {
                 onChange={(e) => { setName(e.target.value); setStatus(""); }}
                 placeholder="Enter your full name"
                 style={{
-                  borderColor: status.startsWith("❌") && !name.trim() ? "#f87171" : "#fdd9c8",
+                  borderColor: status.startsWith("âŒ") && !name.trim() ? "#f87171" : "#fdd9c8",
                   color: "#7c2d12",
                 }}
                 className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 w-full placeholder-orange-300"
@@ -158,7 +158,7 @@ export default function PhoneForm() {
                 maxLength={10}
                 inputMode="numeric"
                 style={{
-                  borderColor: status.startsWith("❌") && name.trim() ? "#f87171" : "#fdd9c8",
+                  borderColor: status.startsWith("âŒ") && name.trim() ? "#f87171" : "#fdd9c8",
                   color: "#7c2d12",
                 }}
                 className="border-2 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-orange-300 bg-orange-50 w-full placeholder-orange-300"
@@ -167,7 +167,7 @@ export default function PhoneForm() {
 
             {status && (
               <p
-                style={{ color: status.startsWith("❌") ? "#ef4444" : "#a8674a" }}
+                style={{ color: status.startsWith("âŒ") ? "#ef4444" : "#a8674a" }}
                 className="text-sm -mt-2 font-medium"
               >
                 {status}
@@ -186,8 +186,9 @@ export default function PhoneForm() {
       </div>
 
       <p style={{ color: "#d4a090" }} className="text-sm text-center pb-6">
-        © 2026 DwellAgent
+        Â© 2026 DwellAgent
       </p>
     </div>
   );
 }
+

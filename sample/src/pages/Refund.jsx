@@ -17,14 +17,14 @@ export default function Refund() {
 
         <section className="mb-8">
           <h2 className="text-lg font-bold text-[#7c2d12] mb-3">1. What You Pay For</h2>
-          <p className="text-sm text-slate-700">DwellAgent charges a fixed fee of <strong>₹30 per agent selected</strong>. When a customer selects one or more agents and completes payment, they receive the selected agents' contact details via SMS and WhatsApp. The fee covers the delivery of verified agent contacts and is not a fee for property transactions or guarantees of any kind.</p>
+          <p className="text-sm text-slate-700">DwellAgent charges a fixed fee of <strong>₹30 per agent selected</strong>. When a customer selects one or more agents and completes payment, they receive the selected agents' contact details via SMS. The fee covers the delivery of verified agent contacts and is not a fee for property transactions or guarantees of any kind.</p>
         </section>
 
         <section className="mb-8">
           <h2 className="text-lg font-bold text-[#7c2d12] mb-3">2. Refund Eligibility</h2>
           <p className="text-sm text-slate-700 mb-3">Refunds may be considered in the following situations:</p>
           <ul className="text-sm text-slate-700 space-y-2 list-disc pl-5">
-            <li>Agent contact details were not delivered via SMS or WhatsApp due to a technical failure on our end.</li>
+            <li>Agent contact details were not delivered via SMS due to a technical failure on our end.</li>
             <li>Duplicate payment was charged for the same transaction.</li>
             <li>Payment was deducted but no confirmation was received and no agent contacts were shared.</li>
           </ul>
@@ -53,7 +53,7 @@ export default function Refund() {
 
         <section className="mb-8">
           <h2 className="text-lg font-bold text-[#7c2d12] mb-3">5. Refund Processing</h2>
-          <p className="text-sm text-slate-700">Approved refunds are processed via Razorpay back to the original payment method. Processing time is typically 5–7 business days depending on your bank or payment provider.</p>
+          <p className="text-sm text-slate-700">Approved refunds are processed via Razorpay back to the original payment method. Processing time is typically 5â€“7 business days depending on your bank or payment provider.</p>
         </section>
 
         <section className="mb-8">
@@ -66,3 +66,4 @@ export default function Refund() {
     </div>
   )
 }
+

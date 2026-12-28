@@ -13,6 +13,7 @@ import About from './pages/About'
 import Refund from './pages/Refund'
 import Shipping from './pages/Shipping'
 import Contact from './pages/Contact'
+import AgentReferralDashboard from "./pages/AgentReferralDashboard";
 
 
 function App() {
@@ -32,6 +33,7 @@ function App() {
       <Route path="/agent-login" element={<AgentLogin />} />
       <Route path="/agent-register" element={<AgentRegister />} />
       <Route path="/agent-dashboard" element={<AgentDashboard />} />
+      <Route path="/agent-referrals" element={<AgentReferralDashboard />} />
     </Routes>
   )
 }

@@ -3,7 +3,7 @@ const nodemailer = require("nodemailer");
 const EMAIL_USER = process.env.EMAIL_USER;
 const EMAIL_PASS = process.env.EMAIL_PASS;
 const EMAIL_FROM = process.env.EMAIL_FROM || EMAIL_USER;
-const EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME || "DwellEdge";
+const EMAIL_FROM_NAME = process.env.EMAIL_FROM_NAME || "DwellAgent";
 const EMAIL_REPLY_TO = process.env.EMAIL_REPLY_TO || EMAIL_FROM;
 const EMAIL_HOST = process.env.EMAIL_HOST || "smtp.gmail.com";
 const EMAIL_PORT = Number(process.env.EMAIL_PORT || 587);
@@ -47,10 +47,12 @@ const sendWelcomeEmail = async (agent) => {
     sender: `${EMAIL_FROM_NAME} <${EMAIL_FROM}>`,
     replyTo: EMAIL_REPLY_TO,
     to: agent.email,
-    subject: "Welcome to DwellEdge",
+    subject: "Welcome to DwellAgent",
     text:
-      `Welcome to DwellEdge let grow the business through mutual co-operation! below are the important details\n\n` +
-      `Dwelledge link to publish the property: ${siteUrl}/agent-login\n` +
+      `Welcome to DwellAgent!
+
+Let's grow the business through mutual co-operation! Below are your important details.\n\n` +
+      `DwellAgent link to publish the property: ${siteUrl}\n` +
       `login id: ${agent.loginId}\n` +
       `Registered mobile number: ${agent.mobileNumber}`,
     html: `
@@ -59,33 +61,33 @@ const sendWelcomeEmail = async (agent) => {
         <head>
           <meta charset="UTF-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-          <title>Welcome to DwellEdge</title>
+          <title>Welcome to DwellAgent</title>
         </head>
         <body style="font-family: Arial, sans-serif; background: #fff7f3; margin: 0; padding: 32px;">
           <div style="max-width: 480px; margin: 0 auto; background: #fff; border: 1px solid #fdd9c8; border-radius: 16px; padding: 32px;">
-            <h2 style="color: #7c2d12; margin: 0 0 8px;">Welcome to DwellEdge!</h2>
+            <h2 style="color: #7c2d12; margin: 0 0 8px;">Welcome to DwellAgent!</h2>
             <p style="color: #a8674a; font-size: 14px; line-height: 1.6;">
               Let's grow the business through mutual co-operation! Below are your important details.
             </p>
             <div style="background: #fff8f5; border: 1px solid #fdd9c8; border-radius: 12px; padding: 20px; margin: 24px 0;">
               <p style="margin: 0 0 12px; font-size: 14px; color: #7c2d12;">
-                <strong>🔗 Dwelledge link to publish the property:</strong><br/>
-                <a href="${siteUrl}/agent-login" style="color: #e8724a;">${siteUrl}/agent-login</a>
+                <strong>&#x1F517; DwellAgent link to publish the property:</strong><br/>
+                <a href="${siteUrl}" style="color: #e8724a;">${siteUrl}</a>
               </p>
               <p style="margin: 0 0 12px; font-size: 14px; color: #7c2d12;">
-                <strong>🪪 Login ID:</strong> ${agent.loginId}
+                <strong>&#x1FAAA; Login ID:</strong> ${agent.loginId}
               </p>
               <p style="margin: 0; font-size: 14px; color: #7c2d12;">
-                <strong>📞 Registered Mobile Number:</strong> +91${agent.mobileNumber}
+                <strong>&#x1F4DE; Registered Mobile Number:</strong> +91${agent.mobileNumber}
               </p>
             </div>
-            <p style="color: #d4a090; font-size: 12px; text-align: center; margin: 0;">© 2026 DwellAgent</p>
+            <p style="color: #d4a090; font-size: 12px; text-align: center; margin: 0;">&copy; 2026 DwellAgent</p>
           </div>
         </body>
       </html>
     `,
     headers: {
-      "X-Mailer": "DwellEdge Mail Service",
+      "X-Mailer": "DwellAgent Mail Service",
       "X-Priority": "3 (Normal)",
       Importance: "Normal",
       ...(unsubscribeHeader
@@ -107,7 +109,7 @@ const sendPasswordResetOtpEmail = async ({ email, otp }) => {
     from: `"${EMAIL_FROM_NAME}" <${EMAIL_FROM}>`,
     replyTo: EMAIL_REPLY_TO,
     to: email,
-    subject: "DwellEdge — Password Reset OTP",
+    subject: "DwellAgent — Password Reset OTP",
     text:
       `Your OTP for password reset is: ${otp}\n\n` +
       `This OTP is valid for 5 minutes. Do not share it with anyone.`,
@@ -122,7 +124,7 @@ const sendPasswordResetOtpEmail = async ({ email, otp }) => {
           <div style="max-width: 480px; margin: 0 auto; background: #fff; border: 1px solid #fdd9c8; border-radius: 16px; padding: 32px;">
             <h2 style="color: #7c2d12; margin: 0 0 8px;">Password Reset</h2>
             <p style="color: #a8674a; font-size: 14px; line-height: 1.6;">
-              You requested a password reset for your DwellEdge account.
+              You requested a password reset for your DwellAgent account.
               Use the OTP below to proceed. It expires in <strong>5 minutes</strong>.
             </p>
             <div style="background: #fff8f5; border: 1px solid #fdd9c8; border-radius: 12px; padding: 24px; margin: 24px 0; text-align: center;">
@@ -135,7 +137,7 @@ const sendPasswordResetOtpEmail = async ({ email, otp }) => {
               If you did not request this, please ignore this email.
               Do not share this OTP with anyone.
             </p>
-            <p style="color: #d4a090; font-size: 12px; text-align: center; margin: 0;">© 2026 DwellAgent</p>
+            <p style="color: #d4a090; font-size: 12px; text-align: center; margin: 0;">&copy; 2026 DwellAgent</p>
           </div>
         </body>
       </html>

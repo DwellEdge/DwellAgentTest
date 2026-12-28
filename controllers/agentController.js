@@ -1,5 +1,7 @@
 const Agent = require("../models/Agent");
 const PropertyDetails = require("../models/PropertyDetails");
+const { buildCityMatch } = require("../services/locationService");
+const LOCATION_COLLATION = { locale: "en", strength: 2 };
 
 // P01=Rent, P02=Lease, P03=Sale
 const purposeMap = {
@@ -40,11 +42,22 @@ const getAgents = async (req, res) => {
       return res.json([]);
     }
 
+    if (
+      (minBudget !== null && !Number.isFinite(minBudget)) ||
+      (maxBudget !== null && !Number.isFinite(maxBudget)) ||
+      (minBudget !== null && maxBudget !== null && minBudget > maxBudget)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid budget range",
+      });
+    }
+
     const purpose = normalizePurpose(propertyTypeId) || purposeMap[propertyTypeId] || null;
 
     const filter = {
-      city: { $regex: `^${city}$`, $options: "i" },
-      area: { $regex: `^${area}$`, $options: "i" },
+      city: buildCityMatch(city),
+      area,
       expiryDate: { $gt: new Date() },
     };
 
@@ -62,30 +75,65 @@ const getAgents = async (req, res) => {
       }
     }
 
-    const properties = await PropertyDetails.find(filter).lean();
+    const [properties, cityAgents] = await Promise.all([
+      PropertyDetails.find(filter).collation(LOCATION_COLLATION).select("agentId").lean(),
+      Agent.find({ city: buildCityMatch(city), area }).collation(LOCATION_COLLATION).lean(),
+    ]);
 
-    if (properties.length === 0) {
-      return res.json([]);
-    }
-
-    const agentCountMap = {};
+    const agentCountMap = new Map();
     properties.forEach((prop) => {
       const id = String(prop.agentId || "").trim();
       if (!id) return;
-      agentCountMap[id] = (agentCountMap[id] || 0) + 1;
+      agentCountMap.set(id, (agentCountMap.get(id) || 0) + 1);
     });
 
-    const agentIds = Object.keys(agentCountMap);
-    const agents = await Agent.find({ agentId: { $in: agentIds } }).lean();
+    const cityAgentIds = cityAgents.map((agent) => agent.agentId).filter(Boolean);
+    const agentsWithoutAreaListings = cityAgentIds.filter(
+      (agentId) => (agentCountMap.get(agentId) || 0) === 0,
+    );
 
-    const result = agents.map((agent) => ({
+    if (agentsWithoutAreaListings.length) {
+      const fallbackFilter = {
+        agentId: { $in: agentsWithoutAreaListings },
+      };
+
+      if (purpose) {
+        fallbackFilter.propertyAvailableFor = purpose;
+      }
+
+      if (minBudget !== null || maxBudget !== null) {
+        fallbackFilter.propertyCost = {};
+        if (minBudget !== null) fallbackFilter.propertyCost.$gte = minBudget;
+        if (maxBudget !== null) fallbackFilter.propertyCost.$lte = maxBudget;
+      }
+
+      const fallbackProperties = await PropertyDetails.find(fallbackFilter)
+        .select("agentId")
+        .lean();
+
+      fallbackProperties.forEach((prop) => {
+        const id = String(prop.agentId || "").trim();
+        if (!id) return;
+        agentCountMap.set(id, (agentCountMap.get(id) || 0) + 1);
+      });
+    }
+
+    const listingAgentIds = [...agentCountMap.keys()];
+    const listingAgents = listingAgentIds.length
+      ? await Agent.find({ agentId: { $in: listingAgentIds } }).lean()
+      : [];
+    const agentsById = new Map(
+      [...cityAgents, ...listingAgents].map((agent) => [agent.agentId, agent]),
+    );
+
+    const result = [...agentsById.values()].map((agent) => ({
       _id: agent._id,
       agentId: agent.agentId,
       firstName: agent.firstName,
       lastName: agent.lastName,
-      area,
-      city,
-      filteredCount: agentCountMap[agent.agentId] || 0,
+      area: agent.area || area,
+      city: agent.city || city,
+      filteredCount: agentCountMap.get(agent.agentId) || 0,
       filteredPropertyType: purpose,
     }));
 

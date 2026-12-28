@@ -25,7 +25,7 @@ export default function Terms() {
           <ul className="text-sm text-slate-700 space-y-2 list-disc pl-5">
             <li>Customers may search for agents by city, area, purpose (Rent, Lease, Sale), and budget range.</li>
             <li>Each agent contact is available for a fee of ₹30. Payment must be completed before agent contacts are shared.</li>
-            <li>Agent contact details are delivered via SMS and WhatsApp to the mobile number provided.</li>
+            <li>Agent contact details are delivered via SMS to the mobile number provided.</li>
             <li>DwellAgent acts as a discovery platform only. We are not responsible for any property transactions, agreements, or disputes that arise between customers and agents.</li>
             <li>Customers must provide accurate mobile numbers to receive agent contacts. Incorrect numbers may result in non-delivery with no refund.</li>
           </ul>

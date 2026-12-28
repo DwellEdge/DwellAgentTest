@@ -12,10 +12,10 @@
     "cors": "^2.8.6",
     "dotenv": "^16.0.3",
     "express": "^4.22.3",
+    "jsonwebtoken": "^9.0.3",
     "mongoose": "^7.0.0",
     "multer": "^2.4.0",
     "nodemailer": "^9.0.3",
-    "razorpay": "^2.9.8",
-    "twilio": "^6.0.2"
+    "razorpay": "^2.9.8"
   }
 }
